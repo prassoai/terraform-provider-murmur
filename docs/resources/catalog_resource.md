@@ -48,6 +48,7 @@ JSON-backed kinds use `payload`. Configure exactly one of `payload` or
 
 - `generation` (String) Server-assigned version of the stored resource. It changes on every write, so a plan that updates this resource always shows it changing.
 - `managed_by` (String) Manager recorded on the live resource: `terraform` once this provider owns it, the name of another system that has claimed it, or empty when nothing has. Any value other than `terraform` makes the next plan propose a write that claims it back.
+- `manager_repo_url` (String) Repository URL recorded on the live resource beside `managed_by`, empty when none is. The provider's `manager_repo_url` setting is its desired value: when they differ, the next plan proposes a write that records the provider's value, or clears it when the setting is omitted.
 
 ## Workspace Image Ownership
 
@@ -68,6 +69,77 @@ resource "murmur_catalog_resource" "workspace" {
 The payload must still provide the initial `imageRef` when creating the
 workspace. After creation, Terraform keeps the live value when other
 workspace fields change and ignores image rollouts when planning.
+
+## Scheduled Image Refresh
+
+Image refresh is on by default: with no `imageRefresh` in the payload, Murmur
+re-warms the repository checkouts in a workspace's image daily as
+`murmur-image-updater`, when the image is a GCE or AWS image baked from a
+recipe, the workspace lists a repository, no other workspace uses the image,
+and the workspace grants `service-profile:murmur-image-updater` the
+`murmur-image-updater-autonomous` role (Configure environment: Automatic).
+Elsewhere nothing is refreshed. Set `imageRefresh` to choose one `mode`:
+
+- `IMAGE_REFRESH_MODE_OFF`: no refresh.
+- `IMAGE_REFRESH_MODE_REWARM_REPOSITORIES`: re-warm the repository checkouts
+  daily, as the default does, as the `serviceProfile` you name.
+- `IMAGE_REFRESH_MODE_REBAKE_RECIPE`: re-run the whole recipe on the `recipe`
+  schedule (`cron`, at most daily, and an optional `timezone`). Each re-bake
+  clones the workspace's repositories into the image, so it re-warms them too.
+
+For example, a recipe re-bake at 04:30 Pacific:
+
+```terraform
+resource "murmur_catalog_resource" "backend" {
+  kind = "workspace"
+  name = "backend"
+  payload = jsonencode({
+    imageRef = "backend-1520c09d152ae240"
+    placements = [{
+      placement      = "gcp-us-central1"
+      serviceAccount = "murmur-vm@my-project.iam.gserviceaccount.com"
+      environments   = ["large"]
+    }]
+    repos = [{ cloneUrl = "https://github.com/acme/backend", baseBranch = "main" }]
+
+    # Without imageRefresh the checkouts are re-warmed daily by default. This
+    # re-runs the whole recipe at 04:30 Pacific instead, cloning the
+    # repositories into each rebuilt image, so they are re-warmed too. Set
+    # `imageRefresh = { mode = "IMAGE_REFRESH_MODE_OFF" }` to turn refresh off.
+    imageRefresh = {
+      mode           = "IMAGE_REFRESH_MODE_REBAKE_RECIPE"
+      serviceProfile = "murmur-image-updater"
+      recipe = {
+        cron     = "30 4 * * *"
+        timezone = "America/Los_Angeles"
+      }
+    }
+  })
+
+  # A recipe re-bake that changes the image's name repoints imageRef through an
+  # image rollout; Terraform leaves it alone.
+  ignore_fields = ["imageRef"]
+}
+```
+
+To turn refresh off, set `imageRefresh = { mode = "IMAGE_REFRESH_MODE_OFF" }`.
+
+Murmur registers the schedules when the apply writes the workspace, updates
+them when `imageRefresh` changes, and deletes them when it is turned off or the
+workspace is destroyed. A refresh republishes the image under its existing
+name, so it changes nothing Terraform manages; keep `imageRef` in
+`ignore_fields` for the re-bakes that produce a new name.
+
+Setting or changing an `imageRefresh` that runs something, or changing what an
+armed refresh runs (its repos, placement, or the recipe it re-runs), requires
+the provider's credential to hold `service-profile.assume` on `serviceProfile`
+and `bake.create` on the workspace. The workspace must also grant
+`serviceProfile` itself `bake.create`, which every refresh checks. The image
+must be one no other workspace uses, since a refresh republishes it under its
+own name; once a refresh applies, no other workspace may point at that image.
+When the recipe declares a `verificationScript`, each re-baked image is
+published only after it passes; without one, a re-bake publishes once
+provisioning succeeds, as a manual bake does.
 
 ## Managing a Catalog from Files
 

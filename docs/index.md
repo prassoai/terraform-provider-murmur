@@ -37,6 +37,7 @@ provider "murmur" {
 - `api_key` (String, Sensitive) Inline `mur_`-prefixed service-profile API key, used with `auth = "api_key"` in place of `MURMUR_API_KEY`. Prefer the environment variable, which keeps the key out of configuration.
 - `auth` (String) Authentication mode: `api_key` applies as a service profile, using the `api_key` attribute or `MURMUR_API_KEY`; `gh` applies as yourself, using the GitHub CLI login. Required whenever the configuration manages a Murmur resource.
 - `ca_cert` (String) Base64-encoded PEM CA certificate to trust in addition to the system roots, for an `api_address` whose certificate chains to a private CA. Same format as `api.ca_cert` in the Murmur CLI's `murmur.yaml`.
+- `manager_repo_url` (String) URL of the repository holding this Terraform configuration, such as `https://github.com/acme/infra`. Every resource this provider manages records it as `manager_repo_url` beside `managed_by = "terraform"`, so whoever reads the resource can find the configuration that manages it. It is desired state: adding, changing or removing it plans an update to every managed resource whose recorded value differs, even when nothing else changed. An absolute `http` or `https` URL of at most 1024 bytes with no user name, password, query or fragment. Omit it to record no repository, which clears any recorded one.
 - `tenant` (String) Tenant namespace in `{provider}/{org}` form, such as `github_app/example-org`. Required whenever the configuration manages a Murmur resource.
 
 ## Authentication
