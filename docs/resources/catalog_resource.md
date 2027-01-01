@@ -84,8 +84,10 @@ Elsewhere nothing is refreshed. Set `imageRefresh` to choose one `mode`:
 - `IMAGE_REFRESH_MODE_REWARM_REPOSITORIES`: re-warm the repository checkouts
   daily, as the default does, as the `serviceProfile` you name.
 - `IMAGE_REFRESH_MODE_REBAKE_RECIPE`: re-run the whole recipe on the `recipe`
-  schedule (`cron`, at most daily, and an optional `timezone`). Each re-bake
-  clones the workspace's repositories into the image, so it re-warms them too.
+  triggers. Set `onPush = true`, a `cron` (at most daily, with an optional
+  `timezone`), or both. A GitHub App push to any of the workspace repositories’
+  effective base branches triggers a re-bake of all workspace repositories at
+  their current base heads. Pushes during a bake queue a single follow-up.
 
 For example, a recipe re-bake at 04:30 Pacific:
 
